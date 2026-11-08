@@ -126,14 +126,14 @@ impl VirtualKeyboard {
         // If we do not track active key presses the key down and key up events
         // may not be the same if the layer has changed in between.
         if let Some(action) = self.take_pressed(scan_code) {
-            // Re-insert to correct history of pressed modifiers in case we we
+            // Re-insert to correct history of pressed modifiers in case we
             // missed a modifier release event.
             self.pressed_keys.push((scan_code, action));
             return action;
         }
 
         // Get the key action from the current layer. If the key is not available on
-        // the current layer, check the previous layer. Repeat until a action was
+        // the current layer, check the previous layer. Repeat until an action was
         // found or we run out of layers.
         let action = self
             .layer_history
@@ -170,13 +170,13 @@ impl VirtualKeyboard {
         //    not get and hence is not in our set of pressed keys) e.g. alt
         // 3. switching to a non-elevated window (e.g. alt+tab)
         // 4. release of key key e.g. alt
-        // --> If we don ot forward the key release here the alt key is stuck
+        // --> If we do not forward the key release here the alt key is stuck
         //     until it is pressed again.
-        let presed_key = self.take_pressed(scan_code).flatten();
+        let pressed_key = self.take_pressed(scan_code).flatten();
 
         self.update_layer_history();
 
-        presed_key
+        pressed_key
     }
 }
 
