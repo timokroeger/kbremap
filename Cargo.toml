@@ -33,7 +33,7 @@ winmsg-executor = "0.4.0"
 winresource = { version = "0.1.28", default-features = false }
 
 # For even smaller binaries, use the nightly toolchain which supports building
-# the standard library with panic_abort and optimizations for size as configered
+# the standard library with panic_abort and optimizations for size as configured
 # in `.cargo/config.toml`.
 [profile.minsize-release]
 inherits = "release"

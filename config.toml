@@ -30,10 +30,10 @@ caps_lock_layer = "shift"
 # console output from the tray icon menu.
 base = [
     # The `characters` target remaps multiple keys to (Unicode) characters.
-    # The first key to be mapped is specifed by `scan_code`. The scan code is incremented by one
+    # The first key to be mapped is specified by `scan_code`. The scan code is incremented by one
     # for each character, which means each key is mapped one character of the `characters` string.
     # Simulates a virtual key press if the target character exists on the active Windows layout
-    # so that keyborad shortcuts (e.g. Ctrl+a) continue to work as expected. Injects a Unicode
+    # so that keyboard shortcuts (e.g. Ctrl+a) continue to work as expected. Injects a Unicode
     # symbol if the target character is not available on the active Windows layout.
     { scan_code = 0x02, characters = "1234567890[]" },
     { scan_code = 0x10, characters = "',.pyfgcrl/=\\" },

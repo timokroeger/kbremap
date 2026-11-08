@@ -10,6 +10,7 @@ Custom keyboard layouts for Windows.
 * Virtual layers (e.g., right alt to overlay arrow keys for navigation)
 * No installation or administrator rights required
 * Double-click on tray icon disables the layout
+* Reload configuration on-the-fly from the tray icon menu
 * Option to run at Windows system startup
 * Uses the Windows low-level keyboard hook for maximum compatibility
 
@@ -22,7 +23,7 @@ Custom keyboard layouts for Windows.
 * Does not work for RDP in full-screen mode (or when "Apply Windows key combinations:
   On the remote computer" is set). Using a second instance of kbremap on the remote
   machine works fine as workaround.
-* Compose key not avaible (yet)
+* Compose key not available (yet)
 
 
 ## License
