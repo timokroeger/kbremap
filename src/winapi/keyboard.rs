@@ -7,7 +7,6 @@ use std::future::poll_fn;
 use std::task::{Poll, Waker};
 use std::{mem, ptr};
 
-use encode_unicode::CharExt;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -196,22 +195,21 @@ pub fn send_key(key: KeyEvent) {
                 1
             }
             KeyType::Unicode(c) => {
-                // Sends a unicode character, knows as `VK_PACKET`.
+                // Sends a unicode character, known as `VK_PACKET`.
                 // Interestingly this is faster than sending a regular virtual key event.
-                inputs
-                    .iter_mut()
-                    .zip(c.to_utf16())
-                    .map(|(input, c)| {
-                        input.r#type = INPUT_KEYBOARD;
-                        input.Anonymous.ki = KEYBDINPUT {
-                            wVk: 0,
-                            wScan: c,
-                            dwFlags: KEYEVENTF_UNICODE | if key.up { KEYEVENTF_KEYUP } else { 0 },
-                            time: key.time,
-                            dwExtraInfo: 0,
-                        };
-                    })
-                    .count()
+                let mut utf16_buf = [0u16; 2];
+                let utf16 = c.encode_utf16(&mut utf16_buf);
+                for (input, &code_unit) in inputs.iter_mut().zip(utf16.iter()) {
+                    input.r#type = INPUT_KEYBOARD;
+                    input.Anonymous.ki = KEYBDINPUT {
+                        wVk: 0,
+                        wScan: code_unit,
+                        dwFlags: KEYEVENTF_UNICODE | if key.up { KEYEVENTF_KEYUP } else { 0 },
+                        time: key.time,
+                        dwExtraInfo: 0,
+                    };
+                }
+                utf16.len()
             }
         };
 
@@ -239,7 +237,9 @@ pub fn get_virtual_key(c: char) -> Option<u8> {
         if layout.is_null() {
             layout = GetKeyboardLayout(0);
         }
-        let vk_state = VkKeyScanExW(c.to_utf16()[0], layout);
+        let mut utf16_buf = [0u16; 2];
+        let utf16 = c.encode_utf16(&mut utf16_buf);
+        let vk_state = VkKeyScanExW(utf16[0], layout);
         if vk_state == -1 {
             // No virtual key for this character exists on the current layout.
             return None;

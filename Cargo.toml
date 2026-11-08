@@ -9,7 +9,6 @@ repository = "https://github.com/timokroeger/kbremap"
 
 [dependencies]
 anyhow = "1.0"
-encode_unicode = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 toml = "0.9.7"
 windows-sys = { version = "0.61.2", features = [
