@@ -80,6 +80,18 @@ fn arguments(command: &[u16]) -> &[u16] {
     &[]
 }
 
+pub fn show_error_dialog(message: &str) {
+    let message = HSTRING::from(message);
+    unsafe {
+        MessageBoxW(
+            ptr::null_mut(),
+            message.as_ptr(),
+            windows_sys::w!("kbremap Error"),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

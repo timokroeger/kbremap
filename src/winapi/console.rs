@@ -8,7 +8,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 // Attaches to the terminal when running from command line.
 // Returns true when a terminal to print stdout is available.
 pub fn console_check() -> bool {
-    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) != 0 || GetLastError() != ERROR_INVALID_HANDLE }
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) != 0 || GetLastError() == ERROR_ACCESS_DENIED }
 }
 
 // Opens a console window without close button and quick edit mode disabled.

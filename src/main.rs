@@ -9,6 +9,7 @@ mod winapi;
 
 use std::cell::{Cell, RefCell};
 use std::path::Path;
+use std::process::ExitCode;
 use std::rc::Rc;
 use std::{env, fs};
 
@@ -165,7 +166,7 @@ fn remap_keys(mut key_event: KeyEvent, kb: &mut VirtualKeyboard, enable_state: &
     keyboard::send_key(key_event);
 }
 
-fn main() -> Result<()> {
+fn run() -> Result<()> {
     let layout = load_config()?;
     let app = Rc::new(App::new());
 
@@ -253,4 +254,22 @@ fn main() -> Result<()> {
     });
 
     Ok(())
+}
+
+fn report_error(message: &str) {
+    if winapi::console_check() {
+        eprintln!("Error: {message}");
+    } else {
+        winapi::show_error_dialog(message);
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            report_error(&format!("{err:#}"));
+            ExitCode::FAILURE
+        }
+    }
 }
