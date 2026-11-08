@@ -190,11 +190,18 @@ pub fn send_key(key: KeyEvent) {
 
         let n_inputs = match key.key {
             KeyType::VirtualKey(vk) => {
+                let mut dw_flags = 0;
+                if key.up {
+                    dw_flags |= KEYEVENTF_KEYUP
+                };
+                if (key.scan_code & 0xE000) != 0 {
+                    dw_flags |= KEYEVENTF_EXTENDEDKEY;
+                }
                 inputs[0].r#type = INPUT_KEYBOARD;
                 inputs[0].Anonymous.ki = KEYBDINPUT {
                     wVk: vk.into(),
-                    wScan: key.scan_code,
-                    dwFlags: if key.up { KEYEVENTF_KEYUP } else { 0 },
+                    wScan: key.scan_code & 0xFF,
+                    dwFlags: dw_flags,
                     time: key.time,
                     dwExtraInfo: 0,
                 };
@@ -251,13 +258,13 @@ pub fn get_virtual_key(c: char) -> Option<u8> {
             return None;
         }
 
-        let crtl_or_alt_required = vk_state & 0x600 != 0;
-        if crtl_or_alt_required {
+        let ctrl_or_alt_required = vk_state & 0x600 != 0;
+        if ctrl_or_alt_required {
             return None;
         }
 
         let dead_key =
-            MapVirtualKeyExW((vk_state & 0xFF) as u32, MAPVK_VK_TO_CHAR, layout) & 0x80000000 != 0;
+            MapVirtualKeyExW((vk_state & 0xFF) as u32, MAPVK_VK_TO_CHAR, layout) & 0x8000_0000 != 0;
         if dead_key {
             // We have a virtual key but it is a dead-key, e.g.: `^` or `~` on international layouts.
             return None;
