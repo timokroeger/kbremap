@@ -59,7 +59,7 @@ impl Drop for Menu {
 struct Handlers {
     event: Option<Box<dyn FnMut(TrayIconEvent)>>,
     #[allow(clippy::type_complexity)]
-    contex_menu: Option<Box<dyn FnMut(&mut Menu)>>,
+    context_menu: Option<Box<dyn FnMut(&mut Menu) -> bool>>,
 }
 
 struct State {
@@ -69,6 +69,12 @@ struct State {
 
 pub struct TrayIcon {
     window: Window<State>,
+}
+
+impl Drop for TrayIcon {
+    fn drop(&mut self) {
+        remove_tray_icon(self.window.hwnd());
+    }
 }
 
 impl TrayIcon {
@@ -81,7 +87,7 @@ impl TrayIcon {
                 icon: Cell::new(icon),
                 handlers: RefCell::new(Handlers {
                     event: None,
-                    contex_menu: None,
+                    context_menu: None,
                 }),
             },
             move |state, msg| {
@@ -111,8 +117,8 @@ impl TrayIcon {
         self.window.state().handlers.borrow_mut().event = Some(Box::new(handler));
     }
 
-    pub fn on_menu(&self, handler: impl FnMut(&mut Menu) + 'static) {
-        self.window.state().handlers.borrow_mut().contex_menu = Some(Box::new(handler));
+    pub fn on_menu(&self, handler: impl FnMut(&mut Menu) -> bool + 'static) {
+        self.window.state().handlers.borrow_mut().context_menu = Some(Box::new(handler));
     }
 
     pub fn set_icon(&self, icon: StaticIcon) {
@@ -131,12 +137,14 @@ fn handle_tray_icon_event(handlers: &RefCell<Handlers>, msg: &WindowMessage) {
         WM_CONTEXTMENU => {
             // Show context menu if registered.
             let mut handlers = handlers.borrow_mut();
-            let Some(context_menu_handler) = handlers.contex_menu.as_mut() else {
+            let Some(context_menu_handler) = handlers.context_menu.as_mut() else {
                 return;
             };
 
             let mut menu = Menu::new();
-            context_menu_handler(&mut menu);
+            if !context_menu_handler(&mut menu) {
+                return;
+            }
 
             let Some(id) = menu.show(
                 msg.hwnd,
@@ -173,6 +181,11 @@ fn update_tray_icon(hwnd: HWND, icon: StaticIcon) {
     notification_data.uFlags = NIF_ICON;
     notification_data.hIcon = icon.handle();
     unsafe { Shell_NotifyIconA(NIM_MODIFY, &raw const notification_data) };
+}
+
+fn remove_tray_icon(hwnd: HWND) {
+    let notification_data = notification_data(hwnd);
+    unsafe { Shell_NotifyIconA(NIM_DELETE, &raw const notification_data) };
 }
 
 fn notification_data(hwnd: HWND) -> NOTIFYICONDATAA {

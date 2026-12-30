@@ -3,17 +3,18 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fmt::Display;
-use std::future::poll_fn;
-use std::task::{Poll, Waker};
 use std::{mem, ptr};
 
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+/// Thread message posted when the keyboard event queue becomes nonempty.
+pub(crate) const MSG_ID_KEY_EVENTS_AVAILABLE: u32 = WM_APP;
+
 thread_local! {
     /// Buffer key events to prevent blocking the low-level keyboard hook.
-    static KEY_QUEUE: RefCell<KeyQueue> = const { RefCell::new(KeyQueue::new()) };
+    static KEY_QUEUE: RefCell<VecDeque<KeyEvent>> = const { RefCell::new(VecDeque::new()) };
     static HOOK_HANDLE: Cell<HHOOK> = const { Cell::new(ptr::null_mut()) };
 }
 
@@ -43,25 +44,9 @@ pub fn hook_disable() {
     }
 }
 
-/// Asynchronously waits for the next key event captured by the low-level keyboard hook.
-pub async fn next_key_event() -> KeyEvent {
-    poll_fn(|cx| {
-        KEY_QUEUE.with_borrow_mut(|queue| match queue.key_events.pop_front() {
-            Some(key) => Poll::Ready(key),
-            None => {
-                if let Some(existing) = &queue.waker {
-                    assert!(
-                        existing.will_wake(cx.waker()),
-                        "Only a single task can wait for key events."
-                    );
-                } else {
-                    queue.waker = Some(cx.waker().clone());
-                }
-                Poll::Pending
-            }
-        })
-    })
-    .await
+/// Returns the next key event captured by the low-level keyboard hook if available.
+pub fn next_key_event() -> Option<KeyEvent> {
+    KEY_QUEUE.with_borrow_mut(|queue| queue.pop_front())
 }
 
 /// Key event type.
@@ -158,29 +143,14 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
     // any issues in practice.
 
     let key = KeyEvent::from_hook_lparam(hook_lparam);
-    KEY_QUEUE.with(|queue| queue.borrow_mut().enqueue(key));
+    KEY_QUEUE.with_borrow_mut(|queue| {
+        // Notify the message loop that key events became available.
+        if queue.is_empty() {
+            unsafe { PostMessageA(ptr::null_mut(), MSG_ID_KEY_EVENTS_AVAILABLE, 0, 0) };
+        }
+        queue.push_back(key);
+    });
     -1
-}
-
-struct KeyQueue {
-    key_events: VecDeque<KeyEvent>,
-    waker: Option<Waker>,
-}
-
-impl KeyQueue {
-    const fn new() -> Self {
-        Self {
-            key_events: VecDeque::new(),
-            waker: None,
-        }
-    }
-
-    fn enqueue(&mut self, key: KeyEvent) {
-        self.key_events.push_back(key);
-        if let Some(waker) = self.waker.take() {
-            waker.wake();
-        }
-    }
 }
 
 /// Sends a virtual key event.

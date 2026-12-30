@@ -7,13 +7,15 @@ mod resources;
 mod virtual_keyboard;
 mod winapi;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
-use std::{env, fs, process};
+use std::rc::Rc;
+use std::{env, fs};
 
 use anyhow::{Context, Result};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CAPITAL;
-use windows_sys::Win32::UI::WindowsAndMessaging::{MF_CHECKED, MF_DISABLED};
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+use winmsg_executor::{FilterResult, MessageLoop};
 
 use crate::layout::{KeyAction, Layout};
 use crate::virtual_keyboard::VirtualKeyboard;
@@ -104,70 +106,70 @@ impl App {
             }
         }
     }
+
+    fn exit(&self) {
+        keyboard::hook_disable();
+        unsafe { PostQuitMessage(0) };
+    }
 }
 
-async fn remap_keys(layout: Layout, enable_state: &Cell<EnableState>) {
-    let mut kb = VirtualKeyboard::new(layout);
-    loop {
-        let mut key_event = keyboard::next_key_event().await;
-
-        if matches!(enable_state.get(), EnableState::ReEnabled) {
-            kb.reset();
-            enable_state.set(EnableState::Enabled);
-        }
-
-        let remap = if key_event.up {
-            kb.release_key(key_event.scan_code)
-        } else {
-            kb.press_key(key_event.scan_code)
-        };
-
-        // Make sure the caps lock state stays in sync with our layout.
-        // We can get out of sync when caps lock is pressed in elevated context
-        // but our program is not elevated. In which we turn want to toggle the
-        // caps lock state back to what we expect it to be.
-        if kb.caps_lock_enabled() != keyboard::caps_lock_enabled() {
-            keyboard::send_key(KeyEvent {
-                up: false,
-                key: KeyType::VirtualKey(VK_CAPITAL as _),
-                ..key_event
-            });
-            keyboard::send_key(KeyEvent {
-                up: true,
-                key: KeyType::VirtualKey(VK_CAPITAL as _),
-                ..key_event
-            });
-            println!("caps lock toggled");
-        }
-
-        match remap {
-            None => println!("{key_event} forwarded"),
-            Some(KeyAction::Ignore) => {
-                println!("{key_event} ignored");
-                continue;
-            }
-            Some(KeyAction::Character(c)) => {
-                if let Some(virtual_key) = keyboard::get_virtual_key(c) {
-                    println!("{key_event} remapped to `{c}` as virtual key");
-                    key_event.key = KeyType::VirtualKey(virtual_key);
-                } else {
-                    println!("{key_event} remapped to `{c}` as unicode input");
-                    key_event.key = KeyType::Unicode(c);
-                }
-            }
-            Some(KeyAction::VirtualKey(virtual_key)) => {
-                println!("{key_event} remapped to virtual key {virtual_key:#04X}");
-                key_event.key = KeyType::VirtualKey(virtual_key);
-            }
-        }
-
-        keyboard::send_key(key_event);
+fn remap_keys(mut key_event: KeyEvent, kb: &mut VirtualKeyboard, enable_state: &Cell<EnableState>) {
+    if matches!(enable_state.get(), EnableState::ReEnabled) {
+        kb.reset();
+        enable_state.set(EnableState::Enabled);
     }
+
+    let remap = if key_event.up {
+        kb.release_key(key_event.scan_code)
+    } else {
+        kb.press_key(key_event.scan_code)
+    };
+
+    // Make sure the caps lock state stays in sync with our layout.
+    // We can get out of sync when caps lock is pressed in elevated context
+    // but our program is not elevated. In which we turn want to toggle the
+    // caps lock state back to what we expect it to be.
+    if kb.caps_lock_enabled() != keyboard::caps_lock_enabled() {
+        keyboard::send_key(KeyEvent {
+            up: false,
+            key: KeyType::VirtualKey(VK_CAPITAL as _),
+            ..key_event
+        });
+        keyboard::send_key(KeyEvent {
+            up: true,
+            key: KeyType::VirtualKey(VK_CAPITAL as _),
+            ..key_event
+        });
+        println!("caps lock toggled");
+    }
+
+    match remap {
+        None => println!("{key_event} forwarded"),
+        Some(KeyAction::Ignore) => {
+            println!("{key_event} ignored");
+            return;
+        }
+        Some(KeyAction::Character(c)) => {
+            if let Some(virtual_key) = keyboard::get_virtual_key(c) {
+                println!("{key_event} remapped to `{c}` as virtual key");
+                key_event.key = KeyType::VirtualKey(virtual_key);
+            } else {
+                println!("{key_event} remapped to `{c}` as unicode input");
+                key_event.key = KeyType::Unicode(c);
+            }
+        }
+        Some(KeyAction::VirtualKey(virtual_key)) => {
+            println!("{key_event} remapped to virtual key {virtual_key:#04X}");
+            key_event.key = KeyType::VirtualKey(virtual_key);
+        }
+    }
+
+    keyboard::send_key(key_event);
 }
 
 fn main() -> Result<()> {
     let layout = load_config()?;
-    let app = Box::leak(Box::new(App::new()));
+    let app = Rc::new(App::new());
 
     const MENU_RUN_ADMIN: u32 = 1;
     const MENU_STARTUP: u32 = 2;
@@ -175,54 +177,82 @@ fn main() -> Result<()> {
     const MENU_DISABLE: u32 = 4;
     const MENU_EXIT: u32 = 5;
 
-    app.tray_icon.on_menu(|menu| {
-        let flag_checked = |condition| if condition { MF_CHECKED } else { 0 };
-        let flag_disabled = |condition| if condition { MF_DISABLED } else { 0 };
+    app.tray_icon.on_menu({
+        let app = Rc::downgrade(&app);
+        move |menu| {
+            let Some(app) = app.upgrade() else {
+                return false;
+            };
 
-        let is_elevated = winapi::is_elevated();
+            let flag_checked = |condition| if condition { MF_CHECKED } else { 0 };
+            let flag_disabled = |condition| if condition { MF_DISABLED } else { 0 };
 
-        menu.add_entry(
-            MENU_RUN_ADMIN,
-            flag_checked(is_elevated) | flag_disabled(is_elevated),
-            c"Run as Administrator",
-        );
-        menu.add_entry(
-            MENU_STARTUP,
-            flag_checked(app.autostart.is_registered()),
-            c"Run at system startup",
-        );
-        menu.add_entry(
-            MENU_DEBUG,
-            flag_checked(winapi::console_check()) | flag_disabled(app.running_in_terminal),
-            c"Show debug output",
-        );
-        menu.add_entry(
-            MENU_DISABLE,
-            flag_checked(matches!(app.enable_state.get(), EnableState::Disabled)),
-            c"Disable",
-        );
-        menu.add_entry(MENU_EXIT, 0, c"Exit");
-    });
+            let is_elevated = winapi::is_elevated();
 
-    app.tray_icon.on_event(|event| {
-        match event {
-            TrayIconEvent::Click => {} // ignore
-            TrayIconEvent::DoubleClick => app.toggle_enabled(),
-            TrayIconEvent::MenuItem(MENU_STARTUP) => app.toggle_autostart(),
-            TrayIconEvent::MenuItem(MENU_DEBUG) => app.toggle_debug_console(),
-            TrayIconEvent::MenuItem(MENU_RUN_ADMIN) => {
-                if winapi::elevate() {
-                    process::exit(0);
-                }
-            }
-            TrayIconEvent::MenuItem(MENU_DISABLE) => app.toggle_enabled(),
-            TrayIconEvent::MenuItem(MENU_EXIT) => process::exit(0),
-            TrayIconEvent::MenuItem(_) => unreachable!(),
+            menu.add_entry(
+                MENU_RUN_ADMIN,
+                flag_checked(is_elevated) | flag_disabled(is_elevated),
+                c"Run as Administrator",
+            );
+            menu.add_entry(
+                MENU_STARTUP,
+                flag_checked(app.autostart.is_registered()),
+                c"Run at system startup",
+            );
+            menu.add_entry(
+                MENU_DEBUG,
+                flag_checked(winapi::console_check()) | flag_disabled(app.running_in_terminal),
+                c"Show debug output",
+            );
+            menu.add_entry(
+                MENU_DISABLE,
+                flag_checked(matches!(app.enable_state.get(), EnableState::Disabled)),
+                c"Disable",
+            );
+            menu.add_entry(MENU_EXIT, 0, c"Exit");
+
+            true
         }
     });
 
-    // The executor runs the windows message loop internally.
-    winmsg_executor::block_on(remap_keys(layout, &app.enable_state));
+    app.tray_icon.on_event({
+        let app = Rc::downgrade(&app);
+        move |event| {
+            let Some(app) = app.upgrade() else {
+                return;
+            };
+
+            match event {
+                TrayIconEvent::Click => {} // ignore
+                TrayIconEvent::DoubleClick => app.toggle_enabled(),
+                TrayIconEvent::MenuItem(MENU_STARTUP) => app.toggle_autostart(),
+                TrayIconEvent::MenuItem(MENU_DEBUG) => app.toggle_debug_console(),
+                TrayIconEvent::MenuItem(MENU_RUN_ADMIN) => {
+                    if winapi::elevate() {
+                        app.exit();
+                    }
+                }
+                TrayIconEvent::MenuItem(MENU_DISABLE) => app.toggle_enabled(),
+                TrayIconEvent::MenuItem(MENU_EXIT) => app.exit(),
+                TrayIconEvent::MenuItem(_) => unreachable!(),
+            }
+        }
+    });
+
+    let kb = RefCell::new(VirtualKeyboard::new(layout));
+    MessageLoop::run(|_msg_loop, msg| {
+        if !msg.hwnd.is_null() || msg.message != keyboard::MSG_ID_KEY_EVENTS_AVAILABLE {
+            return FilterResult::Forward;
+        }
+
+        // This closure cannot be re-entered while the keyboard is borrowed
+        // as long as the following lines do not create a nested message loop.
+        let mut kb = kb.borrow_mut();
+        while let Some(key) = keyboard::next_key_event() {
+            remap_keys(key, &mut kb, &app.enable_state);
+        }
+        FilterResult::Drop
+    });
 
     Ok(())
 }
