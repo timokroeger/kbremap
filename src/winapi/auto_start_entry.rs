@@ -3,7 +3,8 @@ use std::path::Path;
 use std::{env, io};
 
 use anyhow::Result;
-use windows_registry::{CURRENT_USER, HSTRING, Key};
+use windows_registry::{CURRENT_USER, Key};
+use windows_strings::HSTRING;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 

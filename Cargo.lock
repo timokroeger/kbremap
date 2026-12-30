@@ -44,6 +44,7 @@ dependencies = [
  "serde",
  "toml",
  "windows-registry",
+ "windows-strings",
  "windows-sys",
  "winmsg-executor",
  "winresource",

@@ -2,10 +2,12 @@ use std::env;
 use std::mem;
 use std::ptr;
 
+use windows_strings::{HSTRING, PCWSTR};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Security::*;
+use windows_sys::Win32::System::Environment::GetCommandLineW;
 use windows_sys::Win32::System::Threading::*;
-use windows_sys::Win32::UI::Shell::ShellExecuteA;
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub fn is_elevated() -> bool {
@@ -35,29 +37,68 @@ pub fn is_elevated() -> bool {
 }
 
 pub fn elevate() -> bool {
-    let mut args = env::args();
+    let (Ok(exe), Ok(dir)) = (env::current_exe(), env::current_dir()) else {
+        return false;
+    };
+    let exe = HSTRING::from(exe.as_os_str());
+    let dir = HSTRING::from(dir.as_os_str());
 
-    let mut exe = args.next().unwrap();
-    exe += "\0";
-
-    let mut params = args.next().unwrap_or_default();
-    for arg in args {
-        params += " ";
-        params += &arg;
-    }
-    params += "\0";
-
-    unsafe {
-        let ret = ShellExecuteA(
+    // GetCommandLineW returns a process-owned, NUL-terminated string. The
+    // argument slice still ends at that same terminator.
+    let command = PCWSTR::from_raw(unsafe { GetCommandLineW() });
+    let args = arguments(unsafe { command.as_wide() });
+    let ret = unsafe {
+        ShellExecuteW(
             ptr::null_mut(),
-            c"runas".as_ptr().cast(),
+            windows_sys::w!("runas"),
             exe.as_ptr(),
-            params.as_ptr(),
-            std::ptr::null(),
+            if args.is_empty() {
+                ptr::null()
+            } else {
+                args.as_ptr()
+            },
+            dir.as_ptr(),
             SW_NORMAL,
-        );
+        )
+    };
 
-        // Per ShellExecute docs, values > 32 indicate success.
-        ret as usize > 32
+    // Per ShellExecute docs, values > 32 indicate success.
+    ret as isize > 32
+}
+
+// Only argv[0] has simple quote rules. Preserve the rest verbatim so the
+// elevated process parses empty arguments, quotes and backslashes itself.
+fn arguments(command: &[u16]) -> &[u16] {
+    let mut quoted = false;
+    for (i, &unit) in command.iter().enumerate() {
+        if unit == b'"' as u16 {
+            quoted = !quoted;
+        } else if !quoted && (unit == b' ' as u16 || unit == b'\t' as u16) {
+            return &command[i + 1..];
+        }
+    }
+    &[]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forwards_original_arguments() {
+        for (command, expected) in [
+            ("kbremap.exe", ""),
+            (r#"kbremap.exe """#, r#""""#),
+            (r#""C:\Program Files\kbremap.exe""#, ""),
+            (
+                r#"kbremap.exe "C:\Tést Folder\config.toml""#,
+                r#""C:\Tést Folder\config.toml""#,
+            ),
+            (r#""C:\My App\kbremap.exe" "" "a\\""#, r#""" "a\\""#),
+            ("kbremap.exe\tconfig.toml", "config.toml"),
+        ] {
+            let command = HSTRING::from(command);
+            assert_eq!(arguments(&command), &*HSTRING::from(expected));
+        }
     }
 }
