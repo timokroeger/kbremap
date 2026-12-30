@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+- Fix incorrect characters when a remapping requires different modifiers than the Windows layout.
+- Preserve the extended-key flag when sending keystrokes.
+- Preserve the working directory and quoted arguments when running as administrator.
+- Fix autostart when the executable path contains spaces.
+- Show configuration errors in a dialog when no console is available.
+- Process key events directly in the Windows message loop and remove the tray icon on exit.
+
 ## [2.1.0] - 2026-01-11
 
 - Menu entry to launch the application as Administator
@@ -125,7 +134,8 @@
 Initial Release
 
 
-[Unreleased]: https://github.com/timokroeger/kbremap/compare/v2.0.1..HEAD
+[Unreleased]: https://github.com/timokroeger/kbremap/compare/v2.1.0..HEAD
+[2.1.0]: https://github.com/timokroeger/kbremap/compare/v2.0.1..v2.1.0
 [2.0.1]: https://github.com/timokroeger/kbremap/compare/v2.0.0..v2.0.1
 [2.0.0]: https://github.com/timokroeger/kbremap/compare/v1.6.0..v2.0.0
 [1.6.0]: https://github.com/timokroeger/kbremap/compare/v1.5.1..v1.6.0
