@@ -191,24 +191,24 @@ fn run() -> Result<()> {
             menu.add_entry(
                 MENU_RUN_ADMIN,
                 flag_checked(is_elevated) | flag_disabled(is_elevated),
-                c"Run as Administrator",
+                c"Run as &Administrator",
             );
             menu.add_entry(
                 MENU_STARTUP,
                 flag_checked(app.autostart.is_registered()),
-                c"Run at system startup",
+                c"Run at system &startup",
             );
             menu.add_entry(
                 MENU_DEBUG,
                 flag_checked(winapi::console_check()) | flag_disabled(app.running_in_terminal),
-                c"Show debug output",
+                c"Show debug &output",
             );
             menu.add_entry(
                 MENU_DISABLE,
                 flag_checked(matches!(app.enable_state.get(), EnableState::Disabled)),
-                c"Disable",
+                c"&Disable",
             );
-            menu.add_entry(MENU_EXIT, 0, c"Exit");
+            menu.add_entry(MENU_EXIT, 0, c"E&xit");
 
             true
         }
