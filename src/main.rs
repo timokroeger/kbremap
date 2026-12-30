@@ -68,17 +68,15 @@ impl App {
             // Display debug and panic output when launched from a terminal.
             // Not only checks if we are running from a terminal but also attaches to it.
             running_in_terminal: winapi::console_check(),
-            autostart: AutoStartEntry::new(c"kbremap"),
+            autostart: AutoStartEntry::new("kbremap"),
             tray_icon: TrayIcon::new(StaticIcon::from_rc_numeric(resources::ICON_KEYBOARD)),
             enable_state: Cell::new(EnableState::Enabled),
         }
     }
 
     fn toggle_autostart(&self) {
-        if self.autostart.is_registered() {
-            self.autostart.remove();
-        } else {
-            self.autostart.register();
+        if let Err(err) = self.autostart.toggle() {
+            eprintln!("Failed to update autostart: {err:#}");
         }
     }
 

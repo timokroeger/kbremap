@@ -1,112 +1,72 @@
-use std::{ffi::CStr, mem, ptr};
+use std::ffi::OsString;
+use std::path::Path;
+use std::{env, io};
 
-use windows_sys::Win32::{
-    Foundation::MAX_PATH,
-    System::{
-        Registry::*,
-        Threading::{GetCurrentProcess, QueryFullProcessImageNameA},
-    },
-};
+use anyhow::Result;
+use windows_registry::{CURRENT_USER, HSTRING, Key};
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 pub struct AutoStartEntry<'a> {
-    key: HKEY,
-    name: &'a CStr,
-}
-
-impl Drop for AutoStartEntry<'_> {
-    fn drop(&mut self) {
-        unsafe {
-            RegCloseKey(self.key);
-        }
-    }
+    name: &'a str,
 }
 
 impl<'a> AutoStartEntry<'a> {
-    pub fn new(name: &'a CStr) -> Self {
-        unsafe {
-            let mut key: HKEY = mem::zeroed();
-            RegCreateKeyA(
-                HKEY_CURRENT_USER,
-                c"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
-                    .as_ptr()
-                    .cast(),
-                &raw mut key,
-            );
-            Self { key, name }
-        }
+    pub fn new(name: &'a str) -> Self {
+        Self { name }
     }
 
     pub fn is_registered(&self) -> bool {
-        let mut path_buf_reg = [0_u8; MAX_PATH as usize];
-        let mut path_len_reg = mem::size_of_val(&path_buf_reg) as u32;
-        let key_exists = unsafe {
-            RegGetValueA(
-                self.key,
-                ptr::null(),
-                self.name.as_ptr().cast(),
-                RRF_RT_REG_SZ,
-                ptr::null_mut(),
-                path_buf_reg.as_mut_ptr().cast(),
-                &raw mut path_len_reg,
-            )
-        } == 0;
-        if !key_exists {
+        let Ok(exe) = env::current_exe() else {
             return false;
-        }
-
-        let mut path_buf_exe = [0_u8; MAX_PATH as usize];
-        let path_buf_exe = exe_path(&mut path_buf_exe);
-        if path_buf_exe.is_empty() {
-            return false;
-        }
-
-        path_buf_exe == &path_buf_reg[..path_len_reg as usize]
-    }
-
-    pub fn register(&self) {
-        let mut path_buf_exe = [0_u8; MAX_PATH as usize];
-        let path_buf_exe = exe_path(&mut path_buf_exe);
-        if path_buf_exe.is_empty() {
-            return;
-        }
-
-        unsafe {
-            RegSetValueExA(
-                self.key,
-                self.name.as_ptr().cast(),
-                0,
-                REG_SZ,
-                path_buf_exe.as_ptr().cast(),
-                path_buf_exe.len() as _,
-            )
         };
+        CURRENT_USER
+            .open(RUN_KEY)
+            .is_ok_and(|key| self.matches(&key, &exe).unwrap_or(false))
     }
 
-    pub fn remove(&self) {
-        unsafe {
-            RegDeleteValueA(self.key, self.name.as_ptr().cast());
+    fn matches(&self, key: &Key, exe: &Path) -> io::Result<bool> {
+        match key.get_hstring(self.name).map_err(io::Error::from) {
+            Ok(value) => Ok(matches_exe(&value, exe)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(err),
         }
+    }
+
+    pub fn toggle(&self) -> Result<()> {
+        let exe = env::current_exe()?;
+        let key = CURRENT_USER.create(RUN_KEY)?;
+        if self.matches(&key, &exe)? {
+            key.remove_value(self.name)?;
+        } else {
+            key.set_hstring(self.name, &command(&exe))?;
+        }
+        Ok(())
     }
 }
 
-// Returns the path to the current executable as a byte slice including the null
-// terminator. Returns a zero length slice on failure.
-fn exe_path(path_buf: &mut [u8]) -> &[u8] {
-    let mut buf_len = path_buf.len() as u32;
-    let ok = unsafe {
-        QueryFullProcessImageNameA(
-            GetCurrentProcess(),
-            0,
-            path_buf.as_mut_ptr(),
-            &raw mut buf_len,
-        )
-    };
-    if ok == 0 {
-        return &[];
+fn command(exe: &Path) -> HSTRING {
+    let mut quoted = OsString::from("\"");
+    quoted.push(exe);
+    quoted.push("\"");
+    quoted.into()
+}
+
+fn matches_exe(value: &HSTRING, exe: &Path) -> bool {
+    *value == command(exe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_only_the_quoted_command() {
+        let exe = Path::new(r"C:\Tést Folder\kbremap.exe");
+        let quoted = HSTRING::from(r#""C:\Tést Folder\kbremap.exe""#);
+        assert_eq!(command(exe), quoted);
+        assert!(matches_exe(&quoted, exe));
+        assert!(!matches_exe(&HSTRING::from(exe.as_os_str()), exe));
+        assert!(!matches_exe(&quoted, Path::new(r"C:\other\kbremap.exe")));
     }
-    let len = buf_len as usize + 1; // Include null terminator
-    if len > path_buf.len() {
-        return &[];
-    }
-    &path_buf[..len]
 }
