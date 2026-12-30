@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-30
+
 - Fix incorrect characters when a remapping requires different modifiers than the Windows layout.
 - Preserve the extended-key flag when sending keystrokes.
 - Preserve the working directory and quoted arguments when running as administrator.
@@ -135,6 +137,7 @@ Initial Release
 
 
 [Unreleased]: https://github.com/timokroeger/kbremap/compare/v2.1.0..HEAD
+[2.2.0]: https://github.com/timokroeger/kbremap/compare/v2.1.0..v2.2.0
 [2.1.0]: https://github.com/timokroeger/kbremap/compare/v2.0.1..v2.1.0
 [2.0.1]: https://github.com/timokroeger/kbremap/compare/v2.0.0..v2.0.1
 [2.0.0]: https://github.com/timokroeger/kbremap/compare/v1.6.0..v2.0.0
